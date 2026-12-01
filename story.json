@@ -9,7 +9,7 @@
   "endings": {
     "sweetArrival": {
       "title": "Worth the Trip",
-      "text": "After all that confusion, you finally get your hands on a scoop of {flavor}. You find a spot outside the shop and take your first bite. Okay, you get the hype now.",
+      "text": "After all that confusion, you finally get your hands on a scoop of {flavor}. You find a spot outside the shop and take your first bite. Turns out, they weren't exaggerating.",
       "scene": "sweet",
       "route": "train",
       "hint": "Get directions, then go it alone."
@@ -30,7 +30,7 @@
     },
     "secretGarden": {
       "title": "Off the Map",
-      "text": "You push open the door to find a small garden tucked between the buildings. There's a fountain, flowers growing along the walls, and not another person in sight.\n\nYou decide to stay for a while. The ice cream can wait.",
+      "text": "You push open the door and find yourself in a little garden hidden between the buildings. The noise of the city fades, and for the first time today, you have absolutely nowhere to be.\n\nYou still have no idea who left you that envelope, but you're glad you opened it.",
       "scene": "garden",
       "route": "envelope",
       "hint": "What was in the envelope?"
