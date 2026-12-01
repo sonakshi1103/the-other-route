@@ -70,6 +70,7 @@ function newRun(name = '') {
 
 let story = null;                                   // filled from story.json
 let run = Object.assign(newRun(), store.get(RUN_KEY, {}));
+if (run.reaction && run.reaction.node === undefined) run.reaction = null;   // old save format
 let found = store.get(FOUND_KEY, []);
 let current = 'home';
 
@@ -91,13 +92,17 @@ function show(id) {
   if (renderers[id]) renderers[id]();
   renderHud(id);
 
-  // Move focus to the new screen's main text so keyboard and screen-reader users follow along
-  const focusTarget = $(`#${id} [data-focus]`);
-  if (focusTarget) focusTarget.focus({ preventScroll: true });
+  focusScreen();
 
   // Only the menu pages get a URL hash (mid-story screens need saved state to make sense)
   const hash = ['about', 'endings'].includes(id) ? '#' + id : ' ';
   try { history.replaceState(null, '', hash === ' ' ? location.pathname : hash); } catch (e) { /* file:// */ }
+}
+
+// Move focus to the screen's main text so keyboard and screen-reader users follow along
+function focusScreen() {
+  const el = $(`#${current} [data-focus]`);
+  if (el) el.focus({ preventScroll: true });
 }
 
 function renderHud(id) {
@@ -123,6 +128,7 @@ const renderers = {
     const canResume = PLAY_SCREENS.includes(run.screen) && run.name;
     btn.hidden = !canResume;
     if (canResume) $('#continue-label').textContent = `Continue · ${SCREEN_LABELS[run.screen]}`;
+    requestAnimationFrame(() => updateCamera('home'));
     $('#endings-link').textContent = `Endings (${found.length}/${story ? story.endingOrder.length : 4})`;
   },
 
@@ -139,7 +145,7 @@ const renderers = {
     delete btn.dataset.announced;
     $('#platform-text').textContent = run.envelopeFound
       ? "It's a sealed red envelope, just lying there. You hear a train approaching."
-      : "You've been staring at the subway map for a good five minutes and somehow understand less than when you started. As you walk along the platform, you notice a red envelope lying near one of the pillars.";
+      : "You've been staring at the subway map for a good five minutes and somehow understand less than when you started. As you walk along the platform, you notice a red envelope lying on the floor.";
     if (run.envelopeFound) btn.dataset.announced = '1';
     updateEnvelopeHint(false);
   },
@@ -151,25 +157,39 @@ const renderers = {
 
   train() {
     requestAnimationFrame(() => updateCamera('train'));
-    const node = story.dialogue[run.node];
-    const line = $('#train-line');
-    const box = $('#train-choices');
+    const line = $('#train-line'), bubble = line.parentElement;
+    const narr = $('#train-narration'), who = $('#train-who'), box = $('#train-choices');
     box.innerHTML = '';
+    let focusEl;
 
     if (run.reaction) {
-      // Show the stranger's reaction to the second choice, then one Continue button
-      line.textContent = run.reaction.text;
-      box.append(makeChoice(1, 'Continue →', 'train-continue', true));
+      // What happens after your second reply. Replies that lead to the wrong stop are
+      // narration (shown in the panel); the others are the stranger talking (speech bubble).
+      const c = story.dialogue[run.reaction.node].choices[run.reaction.index];
+      const narration = Boolean(c.ending);
+      bubble.hidden = narration; narr.hidden = !narration; who.hidden = true;
+      (narration ? narr : line).textContent = c.reaction;
+      const btn = makeChoice(1, 'Continue', 'train-continue', true);
+      box.append(btn);
+      focusEl = narration ? narr : btn;
+      announce(narration ? c.reaction : 'The stranger says: ' + c.reaction);
     } else {
+      const node = story.dialogue[run.node];
+      bubble.hidden = false; narr.hidden = true; who.hidden = false;
       line.textContent = node.line;
       node.choices.forEach((c, i) => box.append(makeChoice(i + 1, c.text, 'say', false, i)));
+      focusEl = who;
+      announce('The stranger says: ' + node.line);
     }
-    line.parentElement.classList.remove('pop'); void line.offsetWidth; line.parentElement.classList.add('pop');
+    // show() and say() focus whatever is marked data-focus
+    $$('#train [data-focus]').forEach(el => el.removeAttribute('data-focus'));
+    focusEl.setAttribute('data-focus', '');
+    bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop');
     $('#stranger-mouth').setAttribute('d', run.mood > 0 ? MOUTHS.happy : run.mood < 0 ? MOUTHS.upset : MOUTHS.neutral);
-    announce('The stranger says: ' + line.textContent);
   },
 
   envelope() {
+    requestAnimationFrame(() => updateCamera('envelope'));
     $$('.player-name').forEach(el => { el.textContent = run.name; });
   },
 
@@ -183,6 +203,7 @@ const renderers = {
     $('#shop-text').textContent = run.companion
       ? "You make it to the shop together. After all that talk about ice cream, it's time to see if it lives up to the hype. What are you getting?"
       : "You finally make it to the shop. There's a line out the door, but you've come this far. What are you getting?";
+    requestAnimationFrame(() => updateCamera('shop'));
     const form = $('#flavor-form');
     $$('input[name="flavor"]', form).forEach(r => { r.checked = r.value === run.flavor; });
     $('#flavor-error').textContent = '';
@@ -248,34 +269,73 @@ const renderers = {
   }
 };
 
-function makeChoice(num, text, action, primary, index) {
+function makeChoice(num, text, action, arrow, index) {
   const b = document.createElement('button');
-  b.className = 'choice' + (primary ? ' primary' : '');
+  b.className = 'choice';
   b.dataset.action = action;
   if (index !== undefined) b.dataset.index = index;
   const k = document.createElement('kbd');
   k.textContent = num;
   b.append(k, document.createTextNode(text));
+  if (arrow) { const a = document.createElement('span'); a.setAttribute('aria-hidden', 'true'); a.textContent = '→'; b.append(' ', a); }
   paintKeys(b);
   return b;
 }
 
 /* ---------- 4. Game actions ---------- */
 
-// Camera: scenes cover the screen, so on tall or narrow screens their sides get
-// cropped. Pan the view so the important character stays visible.
-const CAMERA_FOCUS = {
-  platform: () => run.walkX,                       // follow the player
-  train: (visW) => visW >= 560 ? 480 : 740,        // both people if they fit, else the stranger
-  ending: (visW) => Math.min(280, visW / 2)        // the illustrations live on the left half
+// Camera. Scenes fill the screen, so on screens that aren't 16:9 some of the picture is
+// cut off at the edges, and the progress bar, text panel or ending card sit on top of it.
+// Each scene says what must stay visible, and the camera frames it:
+//   x:    which part of the scene to center on narrow screens
+//   y:    the band [top, bottom] to keep between the progress bar and the text panel
+//   zoom: zoom out so the picture's left 500 units stay clear of the ending card
+const CAMERA = {
+  home:     { x: () => 700 },                              // the subway map and the traveler
+  platform: { x: () => run.walkX, y: [172, 356] },         // follow the player; sign, map and envelope visible
+  train:    { x: (visW) => visW >= 560 ? 480 : 740 },      // both people if they fit, else the stranger
+  envelope: { x: () => 240 },                              // the big red envelope
+  shop:     { y: [96, 186] },                              // the row of scoops
+  ending:   { zoom: true }
 };
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 function updateCamera(id = current) {
-  if (!CAMERA_FOCUS[id]) return;
+  const cam = CAMERA[id];
+  if (!cam) return;
   const svg = $(`#${id} .scene`);
-  const { width, height } = svg.getBoundingClientRect();
-  if (!width || !height) return;
-  const visW = Math.min(960, 540 * width / height);   // scene width that fits on screen
-  let x0 = Math.min(960 - visW, Math.max(0, CAMERA_FOCUS[id](visW) - visW / 2));
+  const box = svg.getBoundingClientRect();
+  if (!box.width || !box.height) return;
+  let s = Math.max(box.width / 960, box.height / 540);          // scale that just covers the screen
+
+  if (cam.zoom) {
+    // Ending card on top of the scene (desktop): zoom out until the picture fits beside it.
+    // The scenes' backgrounds continue past their edges, so zooming out never shows a gap.
+    const card = $('#ending .ending-card').getBoundingClientRect();
+    const beside = card.left - box.left;
+    if (card.left > box.left + box.width * .3 && card.left < box.right) s = Math.min(s, (beside - 16) / 500);
+  }
+  const visW = box.width / s, visH = box.height / s;
+
+  let x0 = cam.zoom ? 0 : (960 - visW) / 2;
+  if (cam.x && visW < 960) x0 = clamp(cam.x(visW) - visW / 2, 0, 960 - visW);
+
+  let y0 = (540 - visH) / 2;
+  if (cam.y && visH < 540) {
+    // Wide screens crop the top and bottom: choose where, so the band sits between
+    // the progress bar and the text panel (when the panel is underneath the scene)
+    const screen = svg.closest('.screen');
+    const hud = $('.hud', screen), panel = $('.panel', screen);
+    const top = hud ? hud.getBoundingClientRect().bottom - box.top + 8 : 0;
+    const p = panel && panel.getBoundingClientRect();
+    const bottom = p && p.width > box.width * .7 ? p.top - box.top - 8 : box.height;
+    let want = cam.y[0] - top / s;                                  // band's top just under the bar
+    if ((cam.y[1] - want) * s > bottom) want = cam.y[1] - bottom / s;  // but its bottom above the panel
+    y0 = clamp(want, 0, 540 - visH);
+  } else if (cam.zoom) {
+    y0 = 270 - visH / 2;
+  }
+
   if (id === 'train') {
     // On narrow screens both people can't fit, so the player (holding the map the
     // stranger asks about) slides into the seat right next to him
@@ -283,7 +343,7 @@ function updateCamera(id = current) {
     if (narrow) x0 = Math.max(0, 795 - visW);
     $('#rider').setAttribute('transform', `translate(${narrow ? x0 + 26 : 220} 0)`);
   }
-  svg.setAttribute('viewBox', visW < 960 ? `${x0} 0 ${visW} 540` : '0 0 960 540');
+  svg.setAttribute('viewBox', `${x0} ${y0} ${visW} ${visH}`);
 }
 window.addEventListener('resize', () => updateCamera());
 
@@ -325,10 +385,10 @@ function say(index) {
   if (c.recap) run.recap.push(c.recap);
   if (c.companion) run.companion = true;
   if (c.reaction) {
-    run.reaction = { text: c.reaction, next: c.next || null, ending: c.ending || null };
+    run.reaction = { node: run.node, index };
     saveRun();
     renderers.train();
-    $('#train-who').focus({ preventScroll: true });
+    focusScreen();
   } else {
     goNext(c.next, c.ending);
   }
@@ -341,7 +401,12 @@ function goNext(next, ending) {
   run.node = next;
   saveRun();
   renderers.train();
-  $('#train-who').focus({ preventScroll: true });
+  focusScreen();
+}
+
+function continueTrain() {
+  const c = story.dialogue[run.reaction.node].choices[run.reaction.index];
+  goNext(c.next, c.ending);
 }
 
 // Maze
@@ -413,7 +478,7 @@ function moveMaze(dr, dc) {
     mazeDone = true;
     run.recap.push(`Solved the maze in ${run.maze.moves} moves`);
     announce('You reached the door.');
-    setTimeout(() => { mazeDone = false; finishStory('secretGarden'); }, 450);
+    setTimeout(() => { mazeDone = false; if (current === 'maze' && !pauseDialog.open) finishStory('secretGarden'); }, 450);
   }
 }
 
@@ -532,7 +597,7 @@ const actions = {
   board: () => choose('train'),
   open: () => choose('envelope'),
   say: (el) => say(+el.dataset.index),
-  'train-continue': () => goNext(run.reaction.next, run.reaction.ending),
+  'train-continue': continueTrain,
   'start-maze': () => { resetMaze(); show('maze'); },
   move: (el) => moveMaze(+el.dataset.dr, +el.dataset.dc),
   'maze-restart': () => { resetMaze(); drawMaze(); $('#maze-msg').textContent = ''; announce(`Back at the start. ${openDirections()}`); },
