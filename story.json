@@ -1,31 +1,36 @@
 {
   "title": "The Other Route",
-  "endingOrder": ["sweetArrival", "newFriend", "wrongStop", "secretGarden"],
+  "endingOrder": [
+    "sweetArrival",
+    "newFriend",
+    "wrongStop",
+    "secretGarden"
+  ],
   "endings": {
     "sweetArrival": {
-      "title": "Sweet Arrival",
-      "text": "The map still makes no sense, but the {flavor} is perfect. You got here on your own.",
+      "title": "Worth the Trip",
+      "text": "After all that confusion, you finally get your hands on a scoop of {flavor}. You find a spot outside the shop and take your first bite. Okay, you get the hype now.",
       "scene": "sweet",
       "route": "train",
       "hint": "Get directions, then go it alone."
     },
     "newFriend": {
-      "title": "New Friend",
-      "text": "Two cones, one bench, and a stranger who isn't a stranger anymore. He even knows a shortcut home.",
+      "title": "Unexpected Company",
+      "text": "You spend the rest of the afternoon eating ice cream and talking about everything except the subway. Before you part ways, you exchange numbers and make plans to explore more of the city tomorrow.",
       "scene": "friend",
       "route": "train",
       "hint": "Be good company on the train."
     },
     "wrongStop": {
-      "title": "Wrong Stop",
-      "text": "The doors close behind you. The sign says WILLOW PARK. The ice cream shop is very, very far away.",
+      "title": "Definitely Not Elm Street",
+      "text": "You step off the train and look up at the station sign. Willow Park. You check the map again. You're not even remotely close to where you wanted to be.\n\nWell, there goes your ice cream.",
       "scene": "wrong",
       "route": "train",
       "hint": "What happens if the conversation goes badly?"
     },
     "secretGarden": {
-      "title": "Secret Garden",
-      "text": "Behind a door with no sign, the city goes quiet. Whoever wrote your name on that envelope wanted you to find this.",
+      "title": "Off the Map",
+      "text": "You push open the door to find a small garden tucked between the buildings. There's a fountain, flowers growing along the walls, and not another person in sight.\n\nYou decide to stay for a while. The ice cream can wait.",
       "scene": "garden",
       "route": "envelope",
       "hint": "What was in the envelope?"
@@ -33,35 +38,104 @@
   },
   "dialogue": {
     "start": {
-      "line": "This line's always late. Where are you headed with that giant map?",
+      "line": "First time here? You've been looking at that map for a while.",
       "choices": [
-        { "text": "\"The famous ice cream place! Do you know it?\"", "recap": "Asked about the ice cream shop", "mood": 1, "next": "icecream" },
-        { "text": "\"Is that book any good?\"", "recap": "Asked about his book", "mood": 1, "next": "book" },
-        { "text": "\"Why do you want to know?\"", "recap": "Got suspicious", "mood": -1, "next": "suspicious" }
+        {
+          "text": "\"Yeah, I'm trying to find this ice cream shop.\"",
+          "recap": "Asked about the ice cream shop",
+          "mood": 1,
+          "next": "icecream"
+        },
+        {
+          "text": "\"Yeah. What are you reading?\"",
+          "recap": "Asked about his book",
+          "mood": 1,
+          "next": "book"
+        },
+        {
+          "text": "\"I think I've got it, thanks.\"",
+          "recap": "Preferred to figure it out alone",
+          "mood": -1,
+          "next": "suspicious"
+        }
       ]
     },
     "icecream": {
-      "line": "Oh, the famous one? You're three stops away. Get off at Elm Street.",
+      "line": "Oh, I know the one. Elm Street, three stops from here.",
       "choices": [
-        { "text": "\"Could you show me the way?\"", "recap": "Asked him to show the way", "mood": 1, "companion": true, "reaction": "Sure. I'm getting off there anyway, and I never say no to ice cream.", "next": "shop" },
-        { "text": "\"Thanks! I'll find it from here.\"", "recap": "Thanked him and went alone", "reaction": "Good luck. Elm Street, don't forget.", "next": "shop" },
-        { "text": "[Start scrolling your phone]", "recap": "Stopped listening", "mood": -1, "reaction": "He shrugs and goes back to his book. You look up three stops too late.", "ending": "wrongStop" }
+        {
+          "text": "\"Any chance you're heading that way?\"",
+          "recap": "Asked if he was heading that way",
+          "mood": 1,
+          "companion": true,
+          "reaction": "Actually, yeah. I could go for some ice cream too.",
+          "next": "shop"
+        },
+        {
+          "text": "\"Perfect, thanks! I'll find it from there.\"",
+          "recap": "Thanked him and went alone",
+          "reaction": "No problem. It's just around the corner from the station.",
+          "next": "shop"
+        },
+        {
+          "text": "[Check your phone]",
+          "recap": "Got distracted by your phone",
+          "mood": -1,
+          "reaction": "You get caught up on your phone. By the time you look up, Elm Street is long behind you.",
+          "ending": "wrongStop"
+        }
       ]
     },
     "book": {
-      "line": "It's about a guy who gets lost in a city. Kind of like you, actually.",
+      "line": "A novel. I'm about halfway through it. It's making the commute a little more bearable.",
       "choices": [
-        { "text": "\"Ha! Okay, I'm completely lost.\"", "recap": "Admitted you were lost", "mood": 1, "companion": true, "reaction": "I knew it. Come on, I'll walk you there. It's on my way.", "next": "shop" },
-        { "text": "\"Do you know how to get to the ice cream place?\"", "recap": "Asked for directions", "reaction": "Elm Street, three stops. You can't miss it.", "next": "shop" },
-        { "text": "\"Sounds kind of boring.\"", "recap": "Called his book boring", "mood": -1, "reaction": "Wow. Okay. He moves to another seat, and you miss the announcement for your stop.", "ending": "wrongStop" }
+        {
+          "text": "\"Fair enough. I'm just trying to find an ice cream shop.\"",
+          "recap": "Mentioned the ice cream shop",
+          "mood": 1,
+          "companion": true,
+          "reaction": "The one near Elm Street? I'm getting off there too. Want to walk over together?",
+          "next": "shop"
+        },
+        {
+          "text": "\"Do you happen to know where the ice cream shop is?\"",
+          "recap": "Asked for directions",
+          "reaction": "Yeah, Elm Street. It's three stops from here.",
+          "next": "shop"
+        },
+        {
+          "text": "\"Nice.\" [Go back to looking at the map]",
+          "recap": "Tried to navigate on your own",
+          "mood": -1,
+          "reaction": "You spend the next few stops trying to work out which line you're on. You realize a little too late that you've missed your stop.",
+          "ending": "wrongStop"
+        }
       ]
     },
     "suspicious": {
-      "line": "Relax. I was just trying to help.",
+      "line": "Fair enough. Let me know if you need a hand.",
       "choices": [
-        { "text": "\"Sorry. I'm lost and a little stressed.\"", "recap": "Apologized", "mood": 1, "reaction": "No worries. Elm Street, three stops. Breathe.", "next": "shop" },
-        { "text": "\"Mind your own business.\"", "recap": "Told him to mind his business", "mood": -1, "reaction": "He calls the conductor over. At the next stop, you're asked to step off the train.", "ending": "wrongStop" },
-        { "text": "[Stay silent and look away]", "recap": "Stayed silent", "mood": -1, "reaction": "The silence gets awkward. You stare at the floor so hard you miss your stop.", "ending": "wrongStop" }
+        {
+          "text": "\"Actually, do you know where Elm Street is?\"",
+          "recap": "Decided to ask for directions",
+          "mood": 1,
+          "reaction": "Three stops from here. You're on the right train.",
+          "next": "shop"
+        },
+        {
+          "text": "\"No, I'm good.\"",
+          "recap": "Trusted your own directions",
+          "mood": -1,
+          "reaction": "You decide to trust your reading of the map and get off at what you think is the right station.",
+          "ending": "wrongStop"
+        },
+        {
+          "text": "[Put your headphones on]",
+          "recap": "Put on your headphones",
+          "mood": -1,
+          "reaction": "You settle in and listen to music. You don't hear the announcement for Elm Street.",
+          "ending": "wrongStop"
+        }
       ]
     }
   },

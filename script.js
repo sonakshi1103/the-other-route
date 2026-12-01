@@ -31,6 +31,22 @@ const ROUTES = {
 };
 const STEP = { platform: 0, choice: 1, train: 2, envelope: 2, shop: 3, maze: 3, ending: 4 };
 
+// Scoop colors in the ending pictures, matching the flavor the player ordered
+const FLAVOR_COLORS = { Strawberry: '#f48aa0', Pistachio: '#a8d08d', Mango: '#ffc857', 'Cookies & Cream': '#5a4a42' };
+
+// Number keys look like subway-line badges: [badge color, number color]
+const KEY_COLORS = { 1: ['#e0362c', '#fff'], 2: ['#3f9a5c', '#fff'], 3: ['#f2c230', '#1d2433'], 4: ['#2f6fb0', '#fff'], 5: ['#7a5aa6', '#fff'] };
+function paintKeys(root = document) {
+  $$('.choice kbd, .flavor kbd', root).forEach(k => {
+    const key = k.textContent.trim(), c = KEY_COLORS[key];
+    k.dataset.key = key;
+    if (!c) return;
+    const host = k.closest('.choice, .flavor');
+    host.style.setProperty('--key', c[0]);
+    host.style.setProperty('--key-ink', c[1]);
+  });
+}
+
 const MOUTHS = { happy: 'M-7 218 q7 6 14 0', neutral: 'M-7 220 h14', upset: 'M-7 223 q7 -6 14 0' };
 
 // localStorage can throw (private mode, storage full), so every access is guarded
@@ -61,7 +77,7 @@ const saveRun = () => store.set(RUN_KEY, run);
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const announce = (msg) => { const s = $('#sr-status'); s.textContent = ''; setTimeout(() => { s.textContent = msg; }, 30); };
-const fill = (text) => text.replace('{name}', run.name).replace('{flavor}', (run.flavor || 'ice cream').toLowerCase());
+const fill = (text, flavor = run.flavor) => text.replace('{name}', run.name).replace('{flavor}', (flavor || 'ice cream').toLowerCase());
 
 /* ---------- 2. Navigation + HUD ---------- */
 
@@ -106,33 +122,35 @@ const renderers = {
     const btn = $('#continue-btn');
     const canResume = PLAY_SCREENS.includes(run.screen) && run.name;
     btn.hidden = !canResume;
-    if (canResume) btn.firstChild.textContent = `Continue · ${SCREEN_LABELS[run.screen]} `;
+    if (canResume) $('#continue-label').textContent = `Continue · ${SCREEN_LABELS[run.screen]}`;
     $('#endings-link').textContent = `Endings (${found.length}/${story ? story.endingOrder.length : 4})`;
   },
 
   name() {
     const input = $('#player-name');
-    input.value = run.name || '';
+    input.value = '';   // always start blank: each new trip asks for a fresh name
     setFieldError(input, $('#name-error'), '');
   },
 
   platform() {
     $('#walker').setAttribute('transform', `translate(${run.walkX} 0)`);
+    requestAnimationFrame(() => updateCamera('platform'));   // after the screen is visible, so it has a size
     const btn = $('#pickup-btn');
     delete btn.dataset.announced;
     $('#platform-text').textContent = run.envelopeFound
-      ? 'The red envelope is right by the pillar. A train is pulling into the station.'
-      : 'You arrive at the subway station, trying to figure out which train to take to a famous ice cream shop across the city. As you look around the platform, something red catches your eye near one of the pillars.';
+      ? "It's a sealed red envelope, just lying there. You hear a train approaching."
+      : "You've been staring at the subway map for a good five minutes and somehow understand less than when you started. As you walk along the platform, you notice a red envelope lying near one of the pillars.";
     if (run.envelopeFound) btn.dataset.announced = '1';
     updateEnvelopeHint(false);
   },
 
   choice() {
     $('#choice-text').textContent =
-      `The train doors slide open. You look down at the red envelope: your name, ${run.name}, is written on the front, even though you don't know anyone in this city.`;
+      "You pick up the envelope and turn it over. That's odd. It has your name on it. Before you have a chance to open it, your train pulls into the station.";
   },
 
   train() {
+    requestAnimationFrame(() => updateCamera('train'));
     const node = story.dialogue[run.node];
     const line = $('#train-line');
     const box = $('#train-choices');
@@ -144,7 +162,7 @@ const renderers = {
       box.append(makeChoice(1, 'Continue →', 'train-continue', true));
     } else {
       line.textContent = node.line;
-      node.choices.forEach((c, i) => box.append(makeChoice(i + 1, c.text, 'say', i === 0, i)));
+      node.choices.forEach((c, i) => box.append(makeChoice(i + 1, c.text, 'say', false, i)));
     }
     line.parentElement.classList.remove('pop'); void line.offsetWidth; line.parentElement.classList.add('pop');
     $('#stranger-mouth').setAttribute('d', run.mood > 0 ? MOUTHS.happy : run.mood < 0 ? MOUTHS.upset : MOUTHS.neutral);
@@ -158,12 +176,13 @@ const renderers = {
   maze() {
     if (!run.maze) resetMaze();
     drawMaze();
+    announce(`Maze. Find the door. ${openDirections()}`);
   },
 
   shop() {
     $('#shop-text').textContent = run.companion
-      ? 'You made it, and your new friend holds the door open. Which flavor are you getting?'
-      : 'You finally made it to the ice cream shop! Which flavor are you getting?';
+      ? "You make it to the shop together. After all that talk about ice cream, it's time to see if it lives up to the hype. What are you getting?"
+      : "You finally make it to the shop. There's a line out the door, but you've come this far. What are you getting?";
     const form = $('#flavor-form');
     $$('input[name="flavor"]', form).forEach(r => { r.checked = r.value === run.flavor; });
     $('#flavor-error').textContent = '';
@@ -177,6 +196,8 @@ const renderers = {
     const total = story.endingOrder.length;
     $('#ending').dataset.ending = id;
     $$('#ending [data-scene]').forEach(g => { g.style.display = g.dataset.scene === e.scene ? '' : 'none'; });
+    $$('#ending [data-scoop]').forEach(el => el.setAttribute('fill', FLAVOR_COLORS[run.flavor] || '#f48aa0'));
+    requestAnimationFrame(() => updateCamera('ending'));
     $('#ending-eyebrow').textContent = `Ending ${story.endingOrder.indexOf(id) + 1} of ${total}`;
     $('#ending-title').textContent = e.title;
     $('#ending-text').textContent = fill(e.text);
@@ -192,6 +213,7 @@ const renderers = {
   endings() {
     const total = story.endingOrder.length;
     $('#found-count').textContent = found.length;
+    $('#found-total').textContent = total;
 
     // Light up the parts of the route map the player has reached
     $$('#route-map .seg[data-ends]').forEach(p => {
@@ -212,7 +234,7 @@ const renderers = {
       li.className = on ? '' : 'locked';
       li.innerHTML = '<b></b><span></span>';
       li.querySelector('b').textContent = on ? e.title : 'Locked';
-      li.querySelector('span').textContent = on ? fill(e.text).split('.')[0] + '.' : 'Hint: ' + e.hint;
+      li.querySelector('span').textContent = on ? fill(e.text, null).split('.')[0] + '.' : 'Hint: ' + e.hint;
       list.append(li);
     });
 
@@ -234,15 +256,42 @@ function makeChoice(num, text, action, primary, index) {
   const k = document.createElement('kbd');
   k.textContent = num;
   b.append(k, document.createTextNode(text));
+  paintKeys(b);
   return b;
 }
 
 /* ---------- 4. Game actions ---------- */
 
+// Camera: scenes cover the screen, so on tall or narrow screens their sides get
+// cropped. Pan the view so the important character stays visible.
+const CAMERA_FOCUS = {
+  platform: () => run.walkX,                       // follow the player
+  train: (visW) => visW >= 560 ? 480 : 740,        // both people if they fit, else the stranger
+  ending: (visW) => Math.min(280, visW / 2)        // the illustrations live on the left half
+};
+function updateCamera(id = current) {
+  if (!CAMERA_FOCUS[id]) return;
+  const svg = $(`#${id} .scene`);
+  const { width, height } = svg.getBoundingClientRect();
+  if (!width || !height) return;
+  const visW = Math.min(960, 540 * width / height);   // scene width that fits on screen
+  let x0 = Math.min(960 - visW, Math.max(0, CAMERA_FOCUS[id](visW) - visW / 2));
+  if (id === 'train') {
+    // On narrow screens both people can't fit, so the player (holding the map the
+    // stranger asks about) slides into the seat right next to him
+    const narrow = visW < 600;
+    if (narrow) x0 = Math.max(0, 795 - visW);
+    $('#rider').setAttribute('transform', `translate(${narrow ? x0 + 26 : 220} 0)`);
+  }
+  svg.setAttribute('viewBox', visW < 960 ? `${x0} 0 ${visW} 540` : '0 0 960 540');
+}
+window.addEventListener('resize', () => updateCamera());
+
 // Platform walk
 function walk(dir) {
   run.walkX = Math.min(WALK.max, Math.max(WALK.min, run.walkX + dir * WALK.step));
   $('#walker').setAttribute('transform', `translate(${run.walkX} 0)`);
+  updateCamera('platform');
   updateEnvelopeHint(true);
   saveRun();
 }
@@ -254,7 +303,7 @@ function updateEnvelopeHint(fromWalking) {
   btn.hidden = !run.envelopeFound;
   if (near && fromWalking && btn.hidden === false && !btn.dataset.announced) {
     btn.dataset.announced = '1';
-    $('#platform-text').textContent = 'There it is: a sealed red envelope, lying by the pillar. A train is pulling into the station.';
+    $('#platform-text').textContent = "It's a sealed red envelope, just lying there. You hear a train approaching.";
     announce('You found the envelope. Press 1 or the Pick up button.');
   }
 }
@@ -262,7 +311,7 @@ function updateEnvelopeHint(fromWalking) {
 // The big choice
 function choose(route) {
   run.route = route;
-  run.recap = [route === 'train' ? 'Boarded the train' : 'Opened the envelope'];
+  run.recap = [route === 'train' ? 'Got on the train' : 'Opened the envelope'];
   run.node = 'start'; run.mood = 0; run.companion = false; run.reaction = null;
   run.maze = null; run.flavor = null; run.ending = null;
   show(route === 'train' ? 'train' : 'envelope');
@@ -324,6 +373,15 @@ function buildMaze() {
   }));
 }
 
+// Which ways the player can move from where they stand (for screen-reader feedback)
+const DIRS = [['up', -1, 0], ['down', 1, 0], ['left', 0, -1], ['right', 0, 1]];
+function openDirections() {
+  const { r, c } = run.maze;
+  const open = DIRS.filter(([, dr, dc]) => { const ch = (mazeGrid[r + dr] || '')[c + dc]; return ch !== undefined && ch !== '#'; })
+                   .map(([name]) => name);
+  return 'Open: ' + open.join(', ') + '.';
+}
+
 function drawMaze() {
   $$('#maze-board .player').forEach(el => el.classList.remove('player'));
   const { r, c, moves } = run.maze;
@@ -340,6 +398,7 @@ function moveMaze(dr, dc) {
 
   if (ch === undefined || ch === '#') {
     msg.textContent = "That's a wall.";
+    announce(`Wall. ${openDirections()}`);
     const board = $('#maze-board');
     board.classList.remove('bump'); void board.offsetWidth; board.classList.add('bump');
     return;
@@ -348,6 +407,7 @@ function moveMaze(dr, dc) {
   run.maze.r = r; run.maze.c = c; run.maze.moves++;
   drawMaze();
   saveRun();
+  if (ch !== 'E') announce(`Moved ${DIRS.find(([, a, b]) => a === dr && b === dc)[0]}. ${openDirections()}`);
 
   if (ch === 'E') {
     mazeDone = true;
@@ -397,14 +457,15 @@ function resetAll() {
 
 /* ---------- 5. Forms and validation ---------- */
 
-const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿ' -]+$/;
+// Any letter in any script (\p{L}) plus combining marks (\p{M}) used in scripts like Devanagari
+const NAME_PATTERN = /^[\p{L}\p{M}' -]+$/u;
 
 function validateName(raw) {
   const name = raw.trim().replace(/\s+/g, ' ');
   if (!name) return { error: 'Please enter your name.' };
   if (name.length > 20) return { error: `That's ${name.length} characters. Please keep it to 20 or fewer.` };
   if (!NAME_PATTERN.test(name)) return { error: 'Use letters, spaces, hyphens or apostrophes only.' };
-  if (!/[A-Za-zÀ-ÖØ-öø-ÿ]/.test(name)) return { error: 'Your name needs at least one letter.' };
+  if (!/\p{L}/u.test(name)) return { error: 'Your name needs at least one letter.' };
   return { name };
 }
 
@@ -437,7 +498,7 @@ $('#player-name').addEventListener('input', e => {
 
 function updateOrderLabel() {
   const checked = $('#flavor-form input[name="flavor"]:checked');
-  $('#order-btn').firstChild.textContent = checked ? `Order ${checked.value} ` : 'Order ';
+  $('#order-label').textContent = checked ? `Order ${checked.value}` : 'Order';
 }
 
 $('#flavor-form').addEventListener('change', () => { $('#flavor-error').textContent = ''; updateOrderLabel(); });
@@ -474,7 +535,7 @@ const actions = {
   'train-continue': () => goNext(run.reaction.next, run.reaction.ending),
   'start-maze': () => { resetMaze(); show('maze'); },
   move: (el) => moveMaze(+el.dataset.dr, +el.dataset.dc),
-  'maze-restart': () => { resetMaze(); drawMaze(); $('#maze-msg').textContent = ''; },
+  'maze-restart': () => { resetMaze(); drawMaze(); $('#maze-msg').textContent = ''; announce(`Back at the start. ${openDirections()}`); },
   replay: replayFromChoice,
   'reset-all': resetAll
 };
@@ -489,7 +550,12 @@ document.addEventListener('click', e => {
 const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
 document.addEventListener('keydown', e => {
-  if (pauseDialog.open) return;                    // the dialog handles its own keys (Esc closes it)
+  if (pauseDialog.open) {                          // the dialog handles Esc itself; numbers pick its buttons
+    if (/^[1-3]$/.test(e.key) && !e.repeat) { const btn = $$('#pause .choice')[+e.key - 1]; if (btn) btn.click(); }
+    return;
+  }
+  // Menu pages (and the name form, even while typing): Esc goes back home
+  if (e.key === 'Escape' && ['about', 'endings', 'name'].includes(current)) { e.preventDefault(); show('home'); return; }
   if (e.target.matches('input[type="text"]')) return;
 
   // preventDefault stops this same Escape press from instantly closing the dialog it opens
@@ -505,14 +571,37 @@ document.addEventListener('keydown', e => {
     moveMaze(...ARROWS[e.key]);
     return;
   }
-  if (/^[1-3]$/.test(e.key) && !e.repeat) {
-    const visible = $$(`#${current} .choices .choice`).filter(b => !b.hidden && b.offsetParent !== null);
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+
+  // Maze: R restarts
+  if (current === 'maze' && plain && (e.key === 'r' || e.key === 'R')) { actions['maze-restart'](); return; }
+
+  // Ice cream shop: 1-4 pick a flavor, Enter orders
+  if (current === 'shop' && plain) {
+    if (/^[1-4]$/.test(e.key)) {
+      e.preventDefault();
+      const radio = $$('#flavor-form input[name="flavor"]')[+e.key - 1];
+      radio.checked = true;
+      radio.focus();
+      radio.dispatchEvent(new Event('change', { bubbles: true }));
+      announce(`${radio.value} selected. Press 5 or Enter to order.`);
+      return;
+    }
+    if (e.key === '5' || (e.key === 'Enter' && !e.target.matches('button'))) { e.preventDefault(); $('#flavor-form').requestSubmit(); return; }
+  }
+
+  if (/^[1-3]$/.test(e.key) && !e.repeat && plain) {
+    if (current === 'name') return;                // you type there: Enter submits, Esc goes back
+    const visible = $$(`#${current} .choice`).filter(b => !b.hidden && b.offsetParent !== null);
     const btn = visible[+e.key - 1];
-    if (btn) btn.click();
+    // preventDefault so the key isn't also typed into a field the click may focus (e.g. the name box)
+    if (btn) { e.preventDefault(); btn.click(); }
   }
 });
 
 /* ---------- 7. Start: load story.json ---------- */
+
+paintKeys();
 
 fetch('story.json')
   .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
