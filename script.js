@@ -139,7 +139,7 @@ const renderers = {
   },
 
   platform() {
-    $('#walker').setAttribute('transform', `translate(${run.walkX} 0)`);
+    $('#walker').setAttribute('transform', `translate(${run.walkX} 14)`);
     requestAnimationFrame(() => updateCamera('platform'));   // after the screen is visible, so it has a size
     const btn = $('#pickup-btn');
     delete btn.dataset.announced;
@@ -294,8 +294,8 @@ function makeChoice(num, text, action, arrow, index) {
 //   zoom: zoom out so the picture's left 500 units stay clear of the ending card
 const CAMERA = {
   home:     { x: () => 700 },                              // the subway map and the traveler
-  platform: { x: () => run.walkX, y: [172, 356], ext: true },  // follow the player; sign, map and envelope visible
-  choice:   { y: [190, 330], ext: true },                     // the traveler and the train doors
+  platform: { x: () => run.walkX, y: [172, 374], ext: true },  // follow the player; sign, map and envelope visible
+  choice:   { x: (visW) => 420 + visW / 2, y: [188, 452], ext: true },  // traveler at the left edge, train beside him                     // the traveler and the whole train, wheels on the rails
   train:    { x: (visW) => visW >= 560 ? 480 : 740 },      // both people if they fit, else the stranger
   envelope: { x: () => 240 },                              // the big red envelope
   shop:     { y: [96, 186] },                              // the row of scoops
@@ -356,7 +356,7 @@ window.addEventListener('resize', () => updateCamera());
 // Platform walk
 function walk(dir) {
   run.walkX = Math.min(WALK.max, Math.max(WALK.min, run.walkX + dir * WALK.step));
-  $('#walker').setAttribute('transform', `translate(${run.walkX} 0)`);
+  $('#walker').setAttribute('transform', `translate(${run.walkX} 14)`);
   updateCamera('platform');
   updateEnvelopeHint(true);
   saveRun();
@@ -429,20 +429,42 @@ function findCell(ch) {
 
 function resetMaze() {
   const s = findCell('S');
-  run.maze = { r: s.r, c: s.c, moves: 0 };
+  run.maze = { r: s.r, c: s.c, moves: 0, path: [[s.r, s.c]] };
   saveRun();
 }
 
+// The maze is drawn as a hand-drawn street map: walls become city blocks (lit on top,
+// shaded underneath), the exit is a door circled in red pen, and the player is a tiny
+// traveler in the red cap who leaves a dotted trail.
+const CELL = 40;
 function buildMaze() {
-  const board = $('#maze-board');
-  board.style.gridTemplateColumns = `repeat(${mazeGrid[0].length}, 1fr)`;
-  board.innerHTML = '';
+  const rows = mazeGrid.length, cols = mazeGrid[0].length, S = CELL, W = cols * S, H = rows * S;
+  const wall = (r, c) => (mazeGrid[r] || '')[c] === '#';
+  let blocks = '', light = '', shade = '', door = '';
   mazeGrid.forEach((row, r) => [...row].forEach((ch, c) => {
-    const cell = document.createElement('div');
-    cell.className = 'cell' + (ch === '#' ? ' wall' : ch === 'E' ? ' exit' : '');
-    cell.dataset.pos = `${r}-${c}`;
-    board.append(cell);
+    const x = c * S, y = r * S;
+    if (ch === '#') {
+      blocks += `<rect x="${x}" y="${y}" width="${S + .6}" height="${S + .6}"/>`;
+      if (r > 0 && !wall(r - 1, c)) light += `<rect x="${x}" y="${y}" width="${S + .6}" height="5"/>`;
+      if (r < rows - 1 && !wall(r + 1, c)) shade += `<rect x="${x}" y="${y + S - 7}" width="${S + .6}" height="7"/>`;
+    } else if (ch === 'E') {
+      const cx = x + S / 2, cy = y + S / 2;
+      door = `<path d="M${cx - 8} ${cy + 14} V${cy - 2} a8 8 0 0 1 16 0 V${cy + 14}Z" fill="#8a5a3c"/>
+        <circle cx="${cx + 4}" cy="${cy + 4}" r="1.8" fill="#f2c230"/>
+        <path d="M${cx - 17} ${cy + 6} a17 16 0 1 1 6 10" fill="none" stroke="#e0362c" stroke-width="3" stroke-linecap="round"/>`;
+    }
   }));
+  $('#maze-board').innerHTML = `<svg viewBox="-6 -6 ${W + 12} ${H + 12}" aria-hidden="true">
+    <g stroke="#ecdfc4" stroke-width="2"><line x1="${W / 3}" y1="-6" x2="${W / 3}" y2="${H + 6}"/><line x1="${2 * W / 3}" y1="-6" x2="${2 * W / 3}" y2="${H + 6}"/><line x1="-6" y1="${H / 2}" x2="${W + 6}" y2="${H / 2}"/></g>
+    <g fill="#d0b994" shape-rendering="crispEdges">${blocks}</g>
+    <g fill="#e2d1b2" shape-rendering="crispEdges">${light}</g>
+    <g fill="#b09672" shape-rendering="crispEdges">${shade}</g>
+    ${door}
+    <polyline id="maze-trail" fill="none" stroke="#2f6fb0" stroke-width="3" stroke-dasharray=".1 8" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>
+    <g id="maze-me"><circle r="13" fill="#fff" opacity=".9"/><circle r="10" fill="#f0c9a0"/>
+      <rect x="-10" y="-13" width="20" height="7" rx="3.5" fill="#e0362c"/><rect x="4" y="-9.5" width="10" height="3" rx="1.5" fill="#c22c23"/>
+      <circle cx="2" cy="0" r="1.5" fill="#1d2433"/><circle cx="6.5" cy="0" r="1.5" fill="#1d2433"/></g>
+  </svg>`;
 }
 
 // Which ways the player can move from where they stand (for screen-reader feedback)
@@ -455,9 +477,11 @@ function openDirections() {
 }
 
 function drawMaze() {
-  $$('#maze-board .player').forEach(el => el.classList.remove('player'));
   const { r, c, moves } = run.maze;
-  $(`#maze-board [data-pos="${r}-${c}"]`).classList.add('player');
+  const path = run.maze.path || [[r, c]];
+  const at = ([pr, pc]) => `${pc * CELL + CELL / 2},${pr * CELL + CELL / 2}`;
+  $('#maze-me').setAttribute('transform', `translate(${at([r, c])})`);
+  $('#maze-trail').setAttribute('points', path.map(at).join(' '));
   $('#maze-moves').textContent = moves;
 }
 
@@ -477,6 +501,7 @@ function moveMaze(dr, dc) {
   }
   msg.textContent = '';
   run.maze.r = r; run.maze.c = c; run.maze.moves++;
+  (run.maze.path = run.maze.path || []).push([r, c]);
   drawMaze();
   saveRun();
   if (ch !== 'E') announce(`Moved ${DIRS.find(([, a, b]) => a === dr && b === dc)[0]}. ${openDirections()}`);

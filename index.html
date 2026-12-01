@@ -32,7 +32,8 @@
         <path d="M640 40 V250 L700 300" stroke="#f2c230"/>
       </g>
       <g fill="#fff" stroke="#1d2433" stroke-width="4"><circle cx="700" cy="70" r="9"/><circle cx="640" cy="100" r="9"/><circle cx="940" cy="130" r="9"/><circle cx="940" cy="230" r="9"/></g>
-      <g data-check="home-traveler" transform="translate(700 0)">
+      <g data-check="home-traveler" transform="translate(700 14)">
+        <ellipse cx="0" cy="325" rx="22" ry="4.5" fill="#000" opacity=".14"/>
         <rect x="-17" y="262" width="34" height="62" rx="12" fill="#2f6fb0"/>
         <rect x="-26" y="268" width="12" height="34" rx="4" fill="#1f4f80"/>
         <circle cx="0" cy="246" r="15" fill="#f0c9a0"/>
@@ -101,11 +102,13 @@
       <rect y="330" width="960" height="70" fill="#a9b5c1"/>
       <rect y="398" width="960" height="8" fill="#f2c230"/>
       <rect y="406" width="960" height="134" fill="#3a4150"/>
+      <g stroke="#7d8698" stroke-width="4"><line x1="-200" y1="452" x2="1160" y2="452"/><line x1="-200" y1="484" x2="1160" y2="484"/></g>
       <g data-check="envelope" id="platform-envelope">
-        <circle cx="545" cy="344" r="24" fill="#e0362c" opacity=".15" class="pulse"/>
-        <g transform="translate(530 334) rotate(-8)"><rect width="30" height="20" rx="2" fill="#e0362c"/><path d="M0 0 L15 11 L30 0" fill="none" stroke="#fff" stroke-width="2"/></g>
+        <circle cx="545" cy="362" r="24" fill="#e0362c" opacity=".15" class="pulse"/>
+        <g transform="translate(530 352) rotate(-8)"><rect width="30" height="20" rx="2" fill="#e0362c"/><path d="M0 0 L15 11 L30 0" fill="none" stroke="#fff" stroke-width="2"/></g>
       </g>
-      <g data-check="walker" id="walker" transform="translate(250 0)">
+      <g data-check="walker" id="walker" transform="translate(250 14)">
+        <ellipse cx="0" cy="325" rx="22" ry="4.5" fill="#000" opacity=".14"/>
         <rect x="-17" y="262" width="34" height="62" rx="12" fill="#2f6fb0"/>
         <rect x="-26" y="268" width="12" height="34" rx="4" fill="#1f4f80"/>
         <circle cx="0" cy="246" r="15" fill="#f0c9a0"/>
@@ -139,14 +142,24 @@
       <rect x="-200" y="-600" width="1360" height="930" fill="#c9d3dc"/><rect x="-200" y="406" width="1360" height="700" fill="#3a4150"/>
       <rect width="960" height="540" fill="#dfe5ea"/>
       <rect width="960" height="330" fill="#c9d3dc"/>
-      <rect data-check="train" x="560" y="120" width="460" height="230" rx="28" fill="#e7ecf0" stroke="#8d9aa7" stroke-width="4"/>
-      <rect x="560" y="300" width="460" height="16" fill="#e0362c"/>
-      <g fill="#2b3245"><rect x="600" y="160" width="90" height="80" rx="10"/><rect x="760" y="150" width="70" height="170" rx="6" fill="#f6d77a"/><rect x="840" y="150" width="70" height="170" rx="6" fill="#f6d77a"/></g>
       <rect x="120" width="40" height="330" fill="#aebccb"/>
       <rect y="330" width="960" height="70" fill="#a9b5c1"/>
       <rect y="398" width="960" height="8" fill="#f2c230"/>
       <rect y="406" width="960" height="134" fill="#3a4150"/>
-      <g data-check="choice-traveler" transform="translate(470 0)">
+      <g stroke="#7d8698" stroke-width="4"><line x1="-200" y1="452" x2="1160" y2="452"/><line x1="-200" y1="484" x2="1160" y2="484"/></g>
+      <!-- The train, on the tracks beside the platform edge -->
+      <g data-check="train">
+        <rect x="582" y="404" width="440" height="22" rx="4" fill="#1d2433"/>
+        <g fill="#2b3245" stroke="#7d8698" stroke-width="3"><circle cx="630" cy="437" r="13"/><circle cx="694" cy="437" r="13"/><circle cx="902" cy="437" r="13"/><circle cx="966" cy="437" r="13"/></g>
+        <rect x="560" y="188" width="470" height="222" rx="26" fill="#e7ecf0" stroke="#8d9aa7" stroke-width="4"/>
+        <rect x="562" y="352" width="468" height="16" fill="#e0362c"/>
+        <rect x="596" y="226" width="104" height="74" rx="10" fill="#2b3245"/>
+        <g fill="#f6d77a"><rect x="756" y="214" width="78" height="186" rx="6"/><rect x="838" y="214" width="78" height="186" rx="6"/></g>
+        <g fill="#2b3245"><rect x="768" y="232" width="54" height="62" rx="6"/><rect x="850" y="232" width="54" height="62" rx="6"/></g>
+        <rect x="944" y="226" width="80" height="74" rx="10" fill="#2b3245"/>
+      </g>
+      <g data-check="choice-traveler" transform="translate(470 14)">
+        <ellipse cx="0" cy="325" rx="22" ry="4.5" fill="#000" opacity=".14"/>
         <rect x="-17" y="262" width="34" height="62" rx="12" fill="#2f6fb0"/>
         <rect x="-26" y="268" width="12" height="34" rx="4" fill="#1f4f80"/>
         <circle cx="0" cy="246" r="15" fill="#f0c9a0"/>
@@ -242,7 +255,8 @@
     <div class="maze-layout">
       <div class="card maze-info">
         <h2 tabindex="-1" data-focus>Follow the map</h2>
-        <p class="muted">Make your way through the narrow streets to the marked door <span class="legend-exit" aria-hidden="true"></span>. You're the blue dot <span class="legend-dot" aria-hidden="true"></span>.</p>
+        <p class="muted">Make your way through the narrow streets to the marked door.</p>
+        <p class="legend"><span><svg class="legend-icon" viewBox="-14 -16 28 30" aria-hidden="true"><circle r="12" fill="#fff"/><circle r="9" fill="#f0c9a0"/><rect x="-9" y="-12" width="18" height="6" rx="3" fill="#e0362c"/><rect x="4" y="-8.5" width="9" height="3" rx="1.5" fill="#c22c23"/></svg>You</span><span><svg class="legend-icon" viewBox="-16 -16 32 32" aria-hidden="true"><path d="M-6 10 V-3 a6 6 0 0 1 12 0 V10Z" fill="#8a5a3c"/><circle cx="3" cy="3" r="1.3" fill="#f2c230"/><path d="M-12 4 a12 12 0 1 1 4 7" fill="none" stroke="#e0362c" stroke-width="2.5" stroke-linecap="round"/></svg>The door</span></p>
         <p class="moves">Moves: <b id="maze-moves">0</b></p>
         <p class="maze-msg" id="maze-msg"></p>
         <div class="dpad" aria-label="Move">
@@ -253,7 +267,7 @@
         </div>
         <div class="choices"><button class="choice small" data-action="maze-restart"><kbd>1</kbd>Restart maze</button></div>
       </div>
-      <div class="maze-board" id="maze-board" role="img" aria-label="Maze map. Use the arrow keys or the buttons to move. Each move tells you which ways are open."></div>
+      <div class="maze-board" id="maze-board" role="img" aria-label="Hand-drawn map of narrow streets. Use the arrow keys or the buttons to move. Each move tells you which ways are open."></div>
     </div>
   </section>
 
