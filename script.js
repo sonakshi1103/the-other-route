@@ -151,6 +151,7 @@ const renderers = {
   },
 
   choice() {
+    requestAnimationFrame(() => updateCamera('choice'));
     $('#choice-text').textContent =
       "You pick up the envelope and turn it over. That's odd. It has your name on it. Before you have a chance to open it, your train pulls into the station.";
   },
@@ -289,10 +290,12 @@ function makeChoice(num, text, action, arrow, index) {
 // Each scene says what must stay visible, and the camera frames it:
 //   x:    which part of the scene to center on narrow screens
 //   y:    the band [top, bottom] to keep between the progress bar and the text panel
+//   ext:  the scene's background continues past its edges, so y can move freely
 //   zoom: zoom out so the picture's left 500 units stay clear of the ending card
 const CAMERA = {
   home:     { x: () => 700 },                              // the subway map and the traveler
-  platform: { x: () => run.walkX, y: [172, 356] },         // follow the player; sign, map and envelope visible
+  platform: { x: () => run.walkX, y: [172, 356], ext: true },  // follow the player; sign, map and envelope visible
+  choice:   { y: [190, 330], ext: true },                     // the traveler and the train doors
   train:    { x: (visW) => visW >= 560 ? 480 : 740 },      // both people if they fit, else the stranger
   envelope: { x: () => 240 },                              // the big red envelope
   shop:     { y: [96, 186] },                              // the row of scoops
@@ -321,17 +324,20 @@ function updateCamera(id = current) {
   if (cam.x && visW < 960) x0 = clamp(cam.x(visW) - visW / 2, 0, 960 - visW);
 
   let y0 = (540 - visH) / 2;
-  if (cam.y && visH < 540) {
-    // Wide screens crop the top and bottom: choose where, so the band sits between
-    // the progress bar and the text panel (when the panel is underneath the scene)
+  if (cam.y && (visH < 540 || cam.ext)) {
+    // Keep the band between the progress bar and the text panel (when the panel is
+    // underneath the scene). On wide screens that means choosing what to crop; on tall
+    // phone screens, where the panel covers the middle, it means moving the picture up.
     const screen = svg.closest('.screen');
     const hud = $('.hud', screen), panel = $('.panel', screen);
     const top = hud ? hud.getBoundingClientRect().bottom - box.top + 8 : 0;
     const p = panel && panel.getBoundingClientRect();
-    const bottom = p && p.width > box.width * .7 ? p.top - box.top - 8 : box.height;
-    let want = cam.y[0] - top / s;                                  // band's top just under the bar
-    if ((cam.y[1] - want) * s > bottom) want = cam.y[1] - bottom / s;  // but its bottom above the panel
-    y0 = clamp(want, 0, 540 - visH);
+    const below = p && p.left < box.right - 20 && p.right > box.left + 20 && p.top > box.top + box.height * .3;
+    const bottom = below ? p.top - box.top - 8 : box.height;
+    const bandH = (cam.y[1] - cam.y[0]) * s, room = bottom - top;
+    // Center the band in the free space; if it doesn't fit, keep its bottom above the panel
+    let want = room >= bandH ? cam.y[0] - (top + (room - bandH) / 2) / s : cam.y[1] - bottom / s;
+    y0 = cam.ext ? clamp(want, -300, 840 - visH) : clamp(want, 0, 540 - visH);
   } else if (cam.zoom) {
     y0 = 270 - visH / 2;
   }
@@ -365,6 +371,7 @@ function updateEnvelopeHint(fromWalking) {
     btn.dataset.announced = '1';
     $('#platform-text').textContent = "It's a sealed red envelope, just lying there. You hear a train approaching.";
     announce('You found the envelope. Press 1 or the Pick up button.');
+    requestAnimationFrame(() => updateCamera('platform'));
   }
 }
 

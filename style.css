@@ -21,6 +21,11 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
+/* Phones: no double-tap zoom when tapping the arrows quickly, and taps respond instantly */
+html, body, button, .flavor, .key { touch-action: manipulation; }
+/* Hints say "tap" on touchscreens and name the keys everywhere else */
+.hint-touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .hint-keys { display: none; } .hint-touch { display: inline; } }
 body {
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: #3a4150; color: var(--ink);
