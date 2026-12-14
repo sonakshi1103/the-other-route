@@ -1,44 +1,62 @@
 /* =========================================================
    The Other Route — game logic
-   1. Setup and saved state (localStorage)
-   2. Screen navigation + progress HUD
-   3. Screen renderers (one per screen)
-   4. Game actions (walking, choices, maze, endings)
-   5. Forms and validation
-   6. Input: clicks and keyboard
-   7. Start: load story.json
+   Organized along model-view-controller lines:
+   1. Model: settings, saved state (localStorage) and helpers
+   2. View: screen navigation + progress HUD
+   3. View: screen renderers (one per screen)
+   4. Controller: game actions (walking, choices, maze, endings)
+   5. Controller: forms and validation
+   6. Controller: input from clicks and keyboard
+   7. Start: load story.json with fetch + async/await
    ========================================================= */
 'use strict';
 
-/* ---------- 1. Setup and saved state ---------- */
+/* ---------- 1. Model: settings and saved state ---------- */
 
-const RUN_KEY = 'otherRoute.run';      // the current playthrough
-const FOUND_KEY = 'otherRoute.found';  // endings found (kept across playthroughs)
+const RUN_KEY = 'otherRoute.run'; // the current playthrough
+const FOUND_KEY = 'otherRoute.found'; // endings found (kept across playthroughs)
 
 const WALK = { start: 250, min: 120, max: 860, step: 30, envelope: 545, reach: 40 };
 
 // Screens that count as "in the middle of a story" (saved + resumable)
 const PLAY_SCREENS = ['platform', 'choice', 'train', 'envelope', 'maze', 'shop'];
 const SCREEN_LABELS = {
-  platform: 'Subway platform', choice: 'The choice', train: 'Train ride',
-  envelope: 'The envelope', maze: 'The maze', shop: 'Ice cream shop'
+  platform: 'Subway platform',
+  choice: 'The choice',
+  train: 'Train ride',
+  envelope: 'The envelope',
+  maze: 'The maze',
+  shop: 'Ice cream shop',
 };
 
 // Progress line stops for each route, and which stop each screen sits on
 const ROUTES = {
-  train:    { color: 'var(--red)',    stops: ['Platform', 'Choice', 'Ride', 'Shop', 'End'] },
-  envelope: { color: 'var(--purple)', stops: ['Platform', 'Choice', 'Letter', 'Maze', 'End'] }
+  train: { color: 'var(--red)', stops: ['Platform', 'Choice', 'Ride', 'Shop', 'End'] },
+  envelope: { color: 'var(--purple)', stops: ['Platform', 'Choice', 'Letter', 'Maze', 'End'] },
 };
 const STEP = { platform: 0, choice: 1, train: 2, envelope: 2, shop: 3, maze: 3, ending: 4 };
 
 // Scoop colors in the ending pictures, matching the flavor the player ordered
-const FLAVOR_COLORS = { Strawberry: '#f48aa0', Pistachio: '#a8d08d', Mango: '#ffc857', 'Cookies & Cream': '#5a4a42' };
+const FLAVOR_COLORS = {
+  Strawberry: '#f48aa0',
+  Pistachio: '#a8d08d',
+  Mango: '#ffc857',
+  'Cookies & Cream': '#5a4a42',
+};
 
-// Number keys look like subway-line badges: [badge color, number color]
-const KEY_COLORS = { 1: ['#e0362c', '#fff'], 2: ['#3f9a5c', '#fff'], 3: ['#f2c230', '#1d2433'], 4: ['#2f6fb0', '#fff'], 5: ['#7a5aa6', '#fff'] };
+// Number keys look like subway-line badges: [badge color, number color].
+// Red and green are a shade darker than the scene colors so the white numbers reach 4.5:1 contrast.
+const KEY_COLORS = {
+  1: ['#c42b22', '#fff'],
+  2: ['#2e7a47', '#fff'],
+  3: ['#f2c230', '#1d2433'],
+  4: ['#2f6fb0', '#fff'],
+  5: ['#7a5aa6', '#fff'],
+};
 function paintKeys(root = document) {
-  $$('.choice kbd, .flavor kbd', root).forEach(k => {
-    const key = k.textContent.trim(), c = KEY_COLORS[key];
+  $$('.choice kbd, .flavor kbd', root).forEach((k) => {
+    const key = k.textContent.trim(),
+      c = KEY_COLORS[key];
     k.dataset.key = key;
     if (!c) return;
     const host = k.closest('.choice, .flavor');
@@ -52,51 +70,90 @@ const MOUTHS = { happy: 'M-7 218 q7 6 14 0', neutral: 'M-7 220 h14', upset: 'M-7
 // localStorage can throw (private mode, storage full), so every access is guarded
 const store = {
   get(key, fallback) {
-    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
-    catch (e) { return fallback; }
+    try {
+      const v = localStorage.getItem(key);
+      return v ? JSON.parse(v) : fallback;
+    } catch (e) {
+      return fallback;
+    }
   },
-  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ } },
-  remove(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } }
+  set(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      /* ignore */
+    }
+  },
+  remove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {
+      /* ignore */
+    }
+  },
 };
 
 function newRun(name = '') {
   return {
-    name, screen: null, route: null,
-    node: 'start', mood: 0, companion: false, reaction: null,
-    walkX: WALK.start, envelopeFound: false,
-    maze: null, flavor: null, recap: [], ending: null
+    name,
+    screen: null,
+    route: null,
+    node: 'start',
+    mood: 0,
+    companion: false,
+    reaction: null,
+    walkX: WALK.start,
+    envelopeFound: false,
+    maze: null,
+    flavor: null,
+    recap: [],
+    ending: null,
   };
 }
 
-let story = null;                                   // filled from story.json
+let story = null; // filled from story.json
 let run = Object.assign(newRun(), store.get(RUN_KEY, {}));
-if (run.reaction && run.reaction.node === undefined) run.reaction = null;   // old save format
+if (run.reaction && run.reaction.node === undefined) run.reaction = null; // old save format
 let found = store.get(FOUND_KEY, []);
 let current = 'home';
 
 const saveRun = () => store.set(RUN_KEY, run);
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const announce = (msg) => { const s = $('#sr-status'); s.textContent = ''; setTimeout(() => { s.textContent = msg; }, 30); };
-const fill = (text, flavor = run.flavor) => text.replace('{name}', run.name).replace('{flavor}', (flavor || 'ice cream').toLowerCase());
+const announce = (msg) => {
+  const s = $('#sr-status');
+  s.textContent = '';
+  setTimeout(() => {
+    s.textContent = msg;
+  }, 30);
+};
+const fill = (text, flavor = run.flavor) =>
+  text.replaceAll('{name}', run.name).replaceAll('{flavor}', (flavor || 'ice cream').toLowerCase());
 
-/* ---------- 2. Navigation + HUD ---------- */
+/* ---------- 2. View: navigation + HUD ---------- */
 
 function show(id) {
   if (!document.getElementById(id)) id = 'home';
   current = id;
 
-  $$('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  $$('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
 
-  if (PLAY_SCREENS.includes(id) || id === 'ending') { run.screen = id; saveRun(); }
+  if (PLAY_SCREENS.includes(id) || id === 'ending') {
+    run.screen = id;
+    saveRun();
+  }
   if (renderers[id]) renderers[id]();
   renderHud(id);
 
   focusScreen();
 
   // Only the menu pages get a URL hash (mid-story screens need saved state to make sense)
-  const hash = ['about', 'endings'].includes(id) ? '#' + id : ' ';
-  try { history.replaceState(null, '', hash === ' ' ? location.pathname : hash); } catch (e) { /* file:// */ }
+  const url = ['about', 'endings'].includes(id) ? '#' + id : location.pathname;
+  try {
+    history.replaceState(null, '', url);
+  } catch (e) {
+    /* file:// pages can't change the URL */
+  }
 }
 
 // Move focus to the screen's main text so keyboard and screen-reader users follow along
@@ -120,27 +177,28 @@ function renderHud(id) {
     <button class="iconbtn" data-action="pause" aria-label="Pause menu">❚❚</button>`;
 }
 
-/* ---------- 3. Screen renderers ---------- */
+/* ---------- 3. View: screen renderers ---------- */
 
 const renderers = {
   home() {
     const btn = $('#continue-btn');
-    const canResume = PLAY_SCREENS.includes(run.screen) && run.name;
+    const canResume = Boolean(story) && PLAY_SCREENS.includes(run.screen) && run.name; // not while loading
     btn.hidden = !canResume;
     if (canResume) $('#continue-label').textContent = `Continue · ${SCREEN_LABELS[run.screen]}`;
     requestAnimationFrame(() => updateCamera('home'));
-    $('#endings-link').textContent = `Endings (${found.length}/${story ? story.endingOrder.length : 4})`;
+    $('#endings-link').textContent =
+      `Endings (${found.length}/${story ? story.endingOrder.length : 4})`;
   },
 
   name() {
     const input = $('#player-name');
-    input.value = '';   // always start blank: each new trip asks for a fresh name
+    input.value = ''; // always start blank: each new trip asks for a fresh name
     setFieldError(input, $('#name-error'), '');
   },
 
   platform() {
     $('#walker').setAttribute('transform', `translate(${run.walkX} 14)`);
-    requestAnimationFrame(() => updateCamera('platform'));   // after the screen is visible, so it has a size
+    requestAnimationFrame(() => updateCamera('platform')); // after the screen is visible, so it has a size
     const btn = $('#pickup-btn');
     delete btn.dataset.announced;
     $('#platform-text').textContent = run.envelopeFound
@@ -158,8 +216,11 @@ const renderers = {
 
   train() {
     requestAnimationFrame(() => updateCamera('train'));
-    const line = $('#train-line'), bubble = line.parentElement;
-    const narr = $('#train-narration'), who = $('#train-who'), box = $('#train-choices');
+    const line = $('#train-line'),
+      bubble = line.parentElement;
+    const narr = $('#train-narration'),
+      who = $('#train-who'),
+      box = $('#train-choices');
     box.innerHTML = '';
     let focusEl;
 
@@ -168,7 +229,9 @@ const renderers = {
       // narration (shown in the panel); the others are the stranger talking (speech bubble).
       const c = story.dialogue[run.reaction.node].choices[run.reaction.index];
       const narration = Boolean(c.ending);
-      bubble.hidden = narration; narr.hidden = !narration; who.hidden = true;
+      bubble.hidden = narration;
+      narr.hidden = !narration;
+      who.hidden = true;
       (narration ? narr : line).textContent = c.reaction;
       const btn = makeChoice(1, 'Continue', 'train-continue', true);
       box.append(btn);
@@ -176,22 +239,31 @@ const renderers = {
       announce(narration ? c.reaction : 'The stranger says: ' + c.reaction);
     } else {
       const node = story.dialogue[run.node];
-      bubble.hidden = false; narr.hidden = true; who.hidden = false;
+      bubble.hidden = false;
+      narr.hidden = true;
+      who.hidden = false;
       line.textContent = node.line;
       node.choices.forEach((c, i) => box.append(makeChoice(i + 1, c.text, 'say', false, i)));
       focusEl = who;
       announce('The stranger says: ' + node.line);
     }
     // show() and say() focus whatever is marked data-focus
-    $$('#train [data-focus]').forEach(el => el.removeAttribute('data-focus'));
+    $$('#train [data-focus]').forEach((el) => el.removeAttribute('data-focus'));
     focusEl.setAttribute('data-focus', '');
-    bubble.classList.remove('pop'); void bubble.offsetWidth; bubble.classList.add('pop');
-    $('#stranger-mouth').setAttribute('d', run.mood > 0 ? MOUTHS.happy : run.mood < 0 ? MOUTHS.upset : MOUTHS.neutral);
+    bubble.classList.remove('pop');
+    void bubble.offsetWidth;
+    bubble.classList.add('pop');
+    $('#stranger-mouth').setAttribute(
+      'd',
+      run.mood > 0 ? MOUTHS.happy : run.mood < 0 ? MOUTHS.upset : MOUTHS.neutral,
+    );
   },
 
   envelope() {
     requestAnimationFrame(() => updateCamera('envelope'));
-    $$('.player-name').forEach(el => { el.textContent = run.name; });
+    $$('.player-name').forEach((el) => {
+      el.textContent = run.name;
+    });
   },
 
   maze() {
@@ -206,7 +278,9 @@ const renderers = {
       : "You finally make it to the shop. There's a line out the door, but you've come this far. What are you getting?";
     requestAnimationFrame(() => updateCamera('shop'));
     const form = $('#flavor-form');
-    $$('input[name="flavor"]', form).forEach(r => { r.checked = r.value === run.flavor; });
+    $$('input[name="flavor"]', form).forEach((r) => {
+      r.checked = r.value === run.flavor;
+    });
     $('#flavor-error').textContent = '';
     updateOrderLabel();
   },
@@ -217,19 +291,28 @@ const renderers = {
     if (!e) return show('home');
     const total = story.endingOrder.length;
     $('#ending').dataset.ending = id;
-    $$('#ending [data-scene]').forEach(g => { g.style.display = g.dataset.scene === e.scene ? '' : 'none'; });
-    $$('#ending [data-scoop]').forEach(el => el.setAttribute('fill', FLAVOR_COLORS[run.flavor] || '#f48aa0'));
+    $$('#ending [data-scene]').forEach((g) => {
+      g.style.display = g.dataset.scene === e.scene ? '' : 'none';
+    });
+    $$('#ending [data-scoop]').forEach((el) =>
+      el.setAttribute('fill', FLAVOR_COLORS[run.flavor] || '#f48aa0'),
+    );
     requestAnimationFrame(() => updateCamera('ending'));
     $('#ending-eyebrow').textContent = `Ending ${story.endingOrder.indexOf(id) + 1} of ${total}`;
     $('#ending-title').textContent = e.title;
     $('#ending-text').textContent = fill(e.text);
     const recap = $('#ending-recap');
     recap.innerHTML = '';
-    run.recap.forEach(item => { const li = document.createElement('li'); li.textContent = item; recap.append(li); });
+    run.recap.forEach((item) => {
+      const li = document.createElement('li');
+      li.textContent = item;
+      recap.append(li);
+    });
     const left = total - found.length;
-    $('#ending-count').textContent = left === 0
-      ? `You've found all ${total} endings. Nicely done.`
-      : `You've found ${found.length} of ${total} endings. There ${left === 1 ? 'is 1 other way' : `are ${left} other ways`} this day could have gone.`;
+    $('#ending-count').textContent =
+      left === 0
+        ? `You've found all ${total} endings. Nicely done.`
+        : `You've found ${found.length} of ${total} endings. There ${left === 1 ? 'is 1 other way' : `are ${left} other ways`} this day could have gone.`;
   },
 
   endings() {
@@ -238,25 +321,35 @@ const renderers = {
     $('#found-total').textContent = total;
 
     // Light up the parts of the route map the player has reached
-    $$('#route-map .seg[data-ends]').forEach(p => {
-      p.classList.toggle('on', p.dataset.ends.split(' ').some(id => found.includes(id)));
+    $$('#route-map .seg[data-ends]').forEach((p) => {
+      p.classList.toggle(
+        'on',
+        p.dataset.ends.split(' ').some((id) => found.includes(id)),
+      );
     });
-    $$('#route-map [data-end]').forEach(el => {
-      const id = el.dataset.end, on = found.includes(id);
+    $$('#route-map [data-end]').forEach((el) => {
+      const id = el.dataset.end,
+        on = found.includes(id);
       el.classList.toggle('on', on);
       if (el.tagName === 'text') el.textContent = on ? story.endings[id].title : 'Locked';
     });
-    $('#route-map').setAttribute('aria-label', `Map of story routes: ${found.length} of ${total} endings found`);
+    $('#route-map').setAttribute(
+      'aria-label',
+      `Map of story routes: ${found.length} of ${total} endings found`,
+    );
 
     const list = $('#endlist');
     list.innerHTML = '';
-    story.endingOrder.forEach(id => {
-      const e = story.endings[id], on = found.includes(id);
+    story.endingOrder.forEach((id) => {
+      const e = story.endings[id],
+        on = found.includes(id);
       const li = document.createElement('li');
       li.className = on ? '' : 'locked';
       li.innerHTML = '<b></b><span></span>';
       li.querySelector('b').textContent = on ? e.title : 'Locked';
-      li.querySelector('span').textContent = on ? fill(e.text, null).split('.')[0] + '.' : 'Hint: ' + e.hint;
+      li.querySelector('span').textContent = on
+        ? fill(e.text, null).split('.')[0] + '.'
+        : 'Hint: ' + e.hint;
       list.append(li);
     });
 
@@ -267,7 +360,7 @@ const renderers = {
       $('#resume-name').textContent = `Playing as ${run.name}`;
     }
     resetConfirm();
-  }
+  },
 };
 
 function makeChoice(num, text, action, arrow, index) {
@@ -278,12 +371,17 @@ function makeChoice(num, text, action, arrow, index) {
   const k = document.createElement('kbd');
   k.textContent = num;
   b.append(k, document.createTextNode(text));
-  if (arrow) { const a = document.createElement('span'); a.setAttribute('aria-hidden', 'true'); a.textContent = '→'; b.append(' ', a); }
+  if (arrow) {
+    const a = document.createElement('span');
+    a.setAttribute('aria-hidden', 'true');
+    a.textContent = '→';
+    b.append(' ', a);
+  }
   paintKeys(b);
   return b;
 }
 
-/* ---------- 4. Game actions ---------- */
+/* ---------- 4. Controller: game actions ---------- */
 
 // Camera. Scenes fill the screen, so on screens that aren't 16:9 some of the picture is
 // cut off at the edges, and the progress bar, text panel or ending card sit on top of it.
@@ -293,13 +391,13 @@ function makeChoice(num, text, action, arrow, index) {
 //   ext:  the scene's background continues past its edges, so y can move freely
 //   zoom: zoom out so the picture's left 500 units stay clear of the ending card
 const CAMERA = {
-  home:     { x: () => 700 },                              // the subway map and the traveler
-  platform: { x: () => run.walkX, y: [172, 374], ext: true },  // follow the player; sign, map and envelope visible
-  choice:   { x: (visW) => 420 + visW / 2, y: [188, 452], ext: true },  // traveler at the left edge, train beside him                     // the traveler and the whole train, wheels on the rails
-  train:    { x: (visW) => visW >= 560 ? 480 : 740 },      // both people if they fit, else the stranger
-  envelope: { x: () => 240 },                              // the big red envelope
-  shop:     { y: [96, 186] },                              // the row of scoops
-  ending:   { zoom: true }
+  home: { x: () => 700 }, // the subway map and the traveler
+  platform: { x: () => run.walkX, y: [172, 374], ext: true }, // follow the player; sign, map and envelope visible
+  choice: { x: (visW) => 420 + visW / 2, y: [188, 452], ext: true }, // traveler at the left edge, the whole train beside him
+  train: { x: (visW) => (visW >= 560 ? 480 : 740) }, // both people if they fit, else the stranger
+  envelope: { x: () => 240 }, // the big red envelope
+  shop: { y: [96, 186] }, // the row of scoops
+  ending: { zoom: true },
 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -309,16 +407,18 @@ function updateCamera(id = current) {
   const svg = $(`#${id} .scene`);
   const box = svg.getBoundingClientRect();
   if (!box.width || !box.height) return;
-  let s = Math.max(box.width / 960, box.height / 540);          // scale that just covers the screen
+  let s = Math.max(box.width / 960, box.height / 540); // scale that just covers the screen
 
   if (cam.zoom) {
     // Ending card on top of the scene (desktop): zoom out until the picture fits beside it.
     // The scenes' backgrounds continue past their edges, so zooming out never shows a gap.
     const card = $('#ending .ending-card').getBoundingClientRect();
     const beside = card.left - box.left;
-    if (card.left > box.left + box.width * .3 && card.left < box.right) s = Math.min(s, (beside - 16) / 500);
+    if (card.left > box.left + box.width * 0.3 && card.left < box.right)
+      s = Math.min(s, (beside - 16) / 500);
   }
-  const visW = box.width / s, visH = box.height / s;
+  const visW = box.width / s,
+    visH = box.height / s;
 
   let x0 = cam.zoom ? 0 : (960 - visW) / 2;
   if (cam.x && visW < 960) x0 = clamp(cam.x(visW) - visW / 2, 0, 960 - visW);
@@ -329,12 +429,15 @@ function updateCamera(id = current) {
     // underneath the scene). On wide screens that means choosing what to crop; on tall
     // phone screens, where the panel covers the middle, it means moving the picture up.
     const screen = svg.closest('.screen');
-    const hud = $('.hud', screen), panel = $('.panel', screen);
+    const hud = $('.hud', screen),
+      panel = $('.panel', screen);
     const top = hud ? hud.getBoundingClientRect().bottom - box.top + 8 : 0;
     const p = panel && panel.getBoundingClientRect();
-    const below = p && p.left < box.right - 20 && p.right > box.left + 20 && p.top > box.top + box.height * .3;
+    const below =
+      p && p.left < box.right - 20 && p.right > box.left + 20 && p.top > box.top + box.height * 0.3;
     const bottom = below ? p.top - box.top - 8 : box.height;
-    const bandH = (cam.y[1] - cam.y[0]) * s, room = bottom - top;
+    const bandH = (cam.y[1] - cam.y[0]) * s,
+      room = bottom - top;
     // Center the band in the free space; if it doesn't fit, keep its bottom above the panel
     let want = room >= bandH ? cam.y[0] - (top + (room - bandH) / 2) / s : cam.y[1] - bottom / s;
     y0 = cam.ext ? clamp(want, -300, 840 - visH) : clamp(want, 0, 540 - visH);
@@ -369,7 +472,8 @@ function updateEnvelopeHint(fromWalking) {
   btn.hidden = !run.envelopeFound;
   if (near && fromWalking && btn.hidden === false && !btn.dataset.announced) {
     btn.dataset.announced = '1';
-    $('#platform-text').textContent = "It's a sealed red envelope, just lying there. You hear a train approaching.";
+    $('#platform-text').textContent =
+      "It's a sealed red envelope, just lying there. You hear a train approaching.";
     announce('You found the envelope. Press 1 or the Pick up button.');
     requestAnimationFrame(() => updateCamera('platform'));
   }
@@ -379,8 +483,13 @@ function updateEnvelopeHint(fromWalking) {
 function choose(route) {
   run.route = route;
   run.recap = [route === 'train' ? 'Got on the train' : 'Opened the envelope'];
-  run.node = 'start'; run.mood = 0; run.companion = false; run.reaction = null;
-  run.maze = null; run.flavor = null; run.ending = null;
+  run.node = 'start';
+  run.mood = 0;
+  run.companion = false;
+  run.reaction = null;
+  run.maze = null;
+  run.flavor = null;
+  run.ending = null;
   show(route === 'train' ? 'train' : 'envelope');
 }
 
@@ -417,7 +526,7 @@ function continueTrain() {
 }
 
 // Maze
-let mazeGrid = [];   // array of strings from story.json
+let mazeGrid = []; // array of strings from story.json
 
 function findCell(ch) {
   for (let r = 0; r < mazeGrid.length; r++) {
@@ -438,24 +547,37 @@ function resetMaze() {
 // traveler in the red cap who leaves a dotted trail.
 const CELL = 40;
 function buildMaze() {
-  const rows = mazeGrid.length, cols = mazeGrid[0].length, S = CELL, W = cols * S, H = rows * S;
+  const rows = mazeGrid.length,
+    cols = mazeGrid[0].length,
+    S = CELL,
+    W = cols * S,
+    H = rows * S;
   const wall = (r, c) => (mazeGrid[r] || '')[c] === '#';
-  let blocks = '', light = '', shade = '', door = '';
-  mazeGrid.forEach((row, r) => [...row].forEach((ch, c) => {
-    const x = c * S, y = r * S;
-    if (ch === '#') {
-      blocks += `<rect x="${x}" y="${y}" width="${S + .6}" height="${S + .6}"/>`;
-      if (r > 0 && !wall(r - 1, c)) light += `<rect x="${x}" y="${y}" width="${S + .6}" height="5"/>`;
-      if (r < rows - 1 && !wall(r + 1, c)) shade += `<rect x="${x}" y="${y + S - 7}" width="${S + .6}" height="7"/>`;
-    } else if (ch === 'E') {
-      const cx = x + S / 2, cy = y + S / 2;
-      door = `<path d="M${cx - 8} ${cy + 14} V${cy - 2} a8 8 0 0 1 16 0 V${cy + 14}Z" fill="#8a5a3c"/>
+  let blocks = '',
+    light = '',
+    shade = '',
+    door = '';
+  mazeGrid.forEach((row, r) =>
+    [...row].forEach((ch, c) => {
+      const x = c * S,
+        y = r * S;
+      if (ch === '#') {
+        blocks += `<rect x="${x}" y="${y}" width="${S + 0.6}" height="${S + 0.6}"/>`;
+        if (r > 0 && !wall(r - 1, c))
+          light += `<rect x="${x}" y="${y}" width="${S + 0.6}" height="5"/>`;
+        if (r < rows - 1 && !wall(r + 1, c))
+          shade += `<rect x="${x}" y="${y + S - 7}" width="${S + 0.6}" height="7"/>`;
+      } else if (ch === 'E') {
+        const cx = x + S / 2,
+          cy = y + S / 2;
+        door = `<path d="M${cx - 8} ${cy + 14} V${cy - 2} a8 8 0 0 1 16 0 V${cy + 14}Z" fill="#8a5a3c"/>
         <circle cx="${cx + 4}" cy="${cy + 4}" r="1.8" fill="#f2c230"/>
         <path d="M${cx - 17} ${cy + 6} a17 16 0 1 1 6 10" fill="none" stroke="#e0362c" stroke-width="3" stroke-linecap="round"/>`;
-    }
-  }));
+      }
+    }),
+  );
   $('#maze-board').innerHTML = `<svg viewBox="-6 -6 ${W + 12} ${H + 12}" aria-hidden="true">
-    <g stroke="#ecdfc4" stroke-width="2"><line x1="${W / 3}" y1="-6" x2="${W / 3}" y2="${H + 6}"/><line x1="${2 * W / 3}" y1="-6" x2="${2 * W / 3}" y2="${H + 6}"/><line x1="-6" y1="${H / 2}" x2="${W + 6}" y2="${H / 2}"/></g>
+    <g stroke="#ecdfc4" stroke-width="2"><line x1="${W / 3}" y1="-6" x2="${W / 3}" y2="${H + 6}"/><line x1="${(2 * W) / 3}" y1="-6" x2="${(2 * W) / 3}" y2="${H + 6}"/><line x1="-6" y1="${H / 2}" x2="${W + 6}" y2="${H / 2}"/></g>
     <g fill="#d0b994" shape-rendering="crispEdges">${blocks}</g>
     <g fill="#e2d1b2" shape-rendering="crispEdges">${light}</g>
     <g fill="#b09672" shape-rendering="crispEdges">${shade}</g>
@@ -468,11 +590,18 @@ function buildMaze() {
 }
 
 // Which ways the player can move from where they stand (for screen-reader feedback)
-const DIRS = [['up', -1, 0], ['down', 1, 0], ['left', 0, -1], ['right', 0, 1]];
+const DIRS = [
+  ['up', -1, 0],
+  ['down', 1, 0],
+  ['left', 0, -1],
+  ['right', 0, 1],
+];
 function openDirections() {
   const { r, c } = run.maze;
-  const open = DIRS.filter(([, dr, dc]) => { const ch = (mazeGrid[r + dr] || '')[c + dc]; return ch !== undefined && ch !== '#'; })
-                   .map(([name]) => name);
+  const open = DIRS.filter(([, dr, dc]) => {
+    const ch = (mazeGrid[r + dr] || '')[c + dc];
+    return ch !== undefined && ch !== '#';
+  }).map(([name]) => name);
   return 'Open: ' + open.join(', ') + '.';
 }
 
@@ -488,7 +617,8 @@ function drawMaze() {
 let mazeDone = false;
 function moveMaze(dr, dc) {
   if (mazeDone || !run.maze) return;
-  const r = run.maze.r + dr, c = run.maze.c + dc;
+  const r = run.maze.r + dr,
+    c = run.maze.c + dc;
   const ch = (mazeGrid[r] || '')[c];
   const msg = $('#maze-msg');
 
@@ -496,28 +626,45 @@ function moveMaze(dr, dc) {
     msg.textContent = "That's a wall.";
     announce(`Wall. ${openDirections()}`);
     const board = $('#maze-board');
-    board.classList.remove('bump'); void board.offsetWidth; board.classList.add('bump');
+    board.classList.remove('bump');
+    void board.offsetWidth;
+    board.classList.add('bump');
     return;
   }
   msg.textContent = '';
-  run.maze.r = r; run.maze.c = c; run.maze.moves++;
+  run.maze.r = r;
+  run.maze.c = c;
+  run.maze.moves++;
   (run.maze.path = run.maze.path || []).push([r, c]);
   drawMaze();
   saveRun();
-  if (ch !== 'E') announce(`Moved ${DIRS.find(([, a, b]) => a === dr && b === dc)[0]}. ${openDirections()}`);
+  if (ch !== 'E')
+    announce(`Moved ${DIRS.find(([, a, b]) => a === dr && b === dc)[0]}. ${openDirections()}`);
 
   if (ch === 'E') {
     mazeDone = true;
     run.recap.push(`Solved the maze in ${run.maze.moves} moves`);
     announce('You reached the door.');
-    setTimeout(() => { mazeDone = false; if (current === 'maze' && !pauseDialog.open) finishStory('secretGarden'); }, 450);
+    // Short pause so the player sees the traveler reach the door. If the pause menu is open
+    // at that moment, wait until it closes (Restart or Home will have left the maze by then).
+    const finish = () => {
+      if (current === 'maze') finishStory('secretGarden');
+    };
+    setTimeout(() => {
+      mazeDone = false;
+      if (pauseDialog.open) pauseDialog.addEventListener('close', finish, { once: true });
+      else finish();
+    }, 450);
   }
 }
 
 // Endings
 function finishStory(endingId) {
   run.ending = endingId;
-  if (!found.includes(endingId)) { found.push(endingId); store.set(FOUND_KEY, found); }
+  if (!found.includes(endingId)) {
+    found.push(endingId);
+    store.set(FOUND_KEY, found);
+  }
   saveRun();
   show('ending');
 }
@@ -525,7 +672,8 @@ function finishStory(endingId) {
 function replayFromChoice() {
   const name = run.name;
   run = newRun(name);
-  run.walkX = WALK.envelope; run.envelopeFound = true;
+  run.walkX = WALK.envelope;
+  run.envelopeFound = true;
   show('choice');
 }
 
@@ -537,7 +685,12 @@ function restartStory() {
 
 // Two-step reset so progress isn't wiped by one stray click
 let resetArmed = false;
-function resetConfirm() { resetArmed = false; const b = $('#reset-btn'); b.textContent = 'Reset all progress'; b.classList.remove('confirm'); }
+function resetConfirm() {
+  resetArmed = false;
+  const b = $('#reset-btn');
+  b.textContent = 'Reset all progress';
+  b.classList.remove('confirm');
+}
 function resetAll() {
   const b = $('#reset-btn');
   if (!resetArmed) {
@@ -546,13 +699,15 @@ function resetAll() {
     b.classList.add('confirm');
     return;
   }
-  found = []; run = newRun();
-  store.remove(FOUND_KEY); store.remove(RUN_KEY);
+  found = [];
+  run = newRun();
+  store.remove(FOUND_KEY);
+  store.remove(RUN_KEY);
   announce('All progress has been reset.');
   renderers.endings();
 }
 
-/* ---------- 5. Forms and validation ---------- */
+/* ---------- 5. Controller: forms and validation ---------- */
 
 // Any letter in any script (\p{L}) plus combining marks (\p{M}) used in scripts like Devanagari
 const NAME_PATTERN = /^[\p{L}\p{M}' -]+$/u;
@@ -560,8 +715,10 @@ const NAME_PATTERN = /^[\p{L}\p{M}' -]+$/u;
 function validateName(raw) {
   const name = raw.trim().replace(/\s+/g, ' ');
   if (!name) return { error: 'Please enter your name.' };
-  if (name.length > 20) return { error: `That's ${name.length} characters. Please keep it to 20 or fewer.` };
-  if (!NAME_PATTERN.test(name)) return { error: 'Use letters, spaces, hyphens or apostrophes only.' };
+  if (name.length > 20)
+    return { error: `That's ${name.length} characters. Please keep it to 20 or fewer.` };
+  if (!NAME_PATTERN.test(name))
+    return { error: 'Use letters, spaces, hyphens or apostrophes only.' };
   if (!/\p{L}/u.test(name)) return { error: 'Your name needs at least one letter.' };
   return { name };
 }
@@ -572,7 +729,7 @@ function setFieldError(input, errorEl, message) {
   else input.removeAttribute('aria-invalid');
 }
 
-$('#name-form').addEventListener('submit', e => {
+$('#name-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = $('#player-name');
   const result = validateName(input.value);
@@ -587,7 +744,7 @@ $('#name-form').addEventListener('submit', e => {
 });
 
 // Clear the error as soon as the input becomes valid
-$('#player-name').addEventListener('input', e => {
+$('#player-name').addEventListener('input', (e) => {
   if (e.target.getAttribute('aria-invalid') && !validateName(e.target.value).error) {
     setFieldError(e.target, $('#name-error'), '');
   }
@@ -598,9 +755,12 @@ function updateOrderLabel() {
   $('#order-label').textContent = checked ? `Order ${checked.value}` : 'Order';
 }
 
-$('#flavor-form').addEventListener('change', () => { $('#flavor-error').textContent = ''; updateOrderLabel(); });
+$('#flavor-form').addEventListener('change', () => {
+  $('#flavor-error').textContent = '';
+  updateOrderLabel();
+});
 
-$('#flavor-form').addEventListener('submit', e => {
+$('#flavor-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const checked = $('#flavor-form input[name="flavor"]:checked');
   if (!checked) {
@@ -613,7 +773,7 @@ $('#flavor-form').addEventListener('submit', e => {
   finishStory(run.companion ? 'newFriend' : 'sweetArrival');
 });
 
-/* ---------- 6. Input: clicks and keyboard ---------- */
+/* ---------- 6. Controller: clicks and keyboard ---------- */
 
 const pauseDialog = $('#pause');
 
@@ -621,8 +781,14 @@ const actions = {
   continue: () => show(run.screen),
   pause: () => pauseDialog.showModal(),
   resume: () => pauseDialog.close(),
-  restart: () => { pauseDialog.close(); restartStory(); },
-  quit: () => { pauseDialog.close(); show('home'); },
+  restart: () => {
+    pauseDialog.close();
+    restartStory();
+  },
+  quit: () => {
+    pauseDialog.close();
+    show('home');
+  },
   'walk-left': () => walk(-1),
   'walk-right': () => walk(1),
   pickup: () => show('choice'),
@@ -630,33 +796,56 @@ const actions = {
   open: () => choose('envelope'),
   say: (el) => say(+el.dataset.index),
   'train-continue': continueTrain,
-  'start-maze': () => { resetMaze(); show('maze'); },
+  'start-maze': () => {
+    resetMaze();
+    show('maze');
+  },
   move: (el) => moveMaze(+el.dataset.dr, +el.dataset.dc),
-  'maze-restart': () => { resetMaze(); drawMaze(); $('#maze-msg').textContent = ''; announce(`Back at the start. ${openDirections()}`); },
+  'maze-restart': () => {
+    resetMaze();
+    drawMaze();
+    $('#maze-msg').textContent = '';
+    announce(`Back at the start. ${openDirections()}`);
+  },
   replay: replayFromChoice,
-  'reset-all': resetAll
+  'reset-all': resetAll,
 };
 
-document.addEventListener('click', e => {
+document.addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]');
-  if (go) { show(go.dataset.go); return; }
+  if (go) {
+    show(go.dataset.go);
+    return;
+  }
   const act = e.target.closest('[data-action]');
   if (act && actions[act.dataset.action]) actions[act.dataset.action](act);
 });
 
 const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
-document.addEventListener('keydown', e => {
-  if (pauseDialog.open) {                          // the dialog handles Esc itself; numbers pick its buttons
-    if (/^[1-3]$/.test(e.key) && !e.repeat) { const btn = $$('#pause .choice')[+e.key - 1]; if (btn) btn.click(); }
+document.addEventListener('keydown', (e) => {
+  if (pauseDialog.open) {
+    // the dialog handles Esc itself; numbers pick its buttons
+    if (/^[1-3]$/.test(e.key) && !e.repeat) {
+      const btn = $$('#pause .choice')[+e.key - 1];
+      if (btn) btn.click();
+    }
     return;
   }
   // Menu pages (and the name form, even while typing): Esc goes back home
-  if (e.key === 'Escape' && ['about', 'endings', 'name'].includes(current)) { e.preventDefault(); show('home'); return; }
+  if (e.key === 'Escape' && ['about', 'endings', 'name'].includes(current)) {
+    e.preventDefault();
+    show('home');
+    return;
+  }
   if (e.target.matches('input[type="text"]')) return;
 
   // preventDefault stops this same Escape press from instantly closing the dialog it opens
-  if (e.key === 'Escape' && PLAY_SCREENS.includes(current)) { e.preventDefault(); pauseDialog.showModal(); return; }
+  if (e.key === 'Escape' && PLAY_SCREENS.includes(current)) {
+    e.preventDefault();
+    pauseDialog.showModal();
+    return;
+  }
 
   if (current === 'platform' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault();
@@ -671,7 +860,10 @@ document.addEventListener('keydown', e => {
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
 
   // Maze: R restarts
-  if (current === 'maze' && plain && (e.key === 'r' || e.key === 'R')) { actions['maze-restart'](); return; }
+  if (current === 'maze' && plain && (e.key === 'r' || e.key === 'R')) {
+    actions['maze-restart']();
+    return;
+  }
 
   // Ice cream shop: 1-4 pick a flavor, Enter orders
   if (current === 'shop' && plain) {
@@ -684,38 +876,68 @@ document.addEventListener('keydown', e => {
       announce(`${radio.value} selected. Press 5 or Enter to order.`);
       return;
     }
-    if (e.key === '5' || (e.key === 'Enter' && !e.target.matches('button'))) { e.preventDefault(); $('#flavor-form').requestSubmit(); return; }
+    if (e.key === '5' || (e.key === 'Enter' && !e.target.matches('button'))) {
+      e.preventDefault();
+      $('#flavor-form').requestSubmit();
+      return;
+    }
   }
 
   if (/^[1-3]$/.test(e.key) && !e.repeat && plain) {
-    if (current === 'name') return;                // you type there: Enter submits, Esc goes back
-    const visible = $$(`#${current} .choice`).filter(b => !b.hidden && b.offsetParent !== null);
+    if (current === 'name') return; // you type there: Enter submits, Esc goes back
+    const visible = $$(`#${current} .choice`).filter((b) => !b.hidden && b.offsetParent !== null);
     const btn = visible[+e.key - 1];
     // preventDefault so the key isn't also typed into a field the click may focus (e.g. the name box)
-    if (btn) { e.preventDefault(); btn.click(); }
+    if (btn) {
+      e.preventDefault();
+      btn.click();
+    }
   }
 });
 
-/* ---------- 7. Start: load story.json ---------- */
+/* ---------- 7. Start: load the story data ---------- */
 
-paintKeys();
+// A save from an older version of story.json may point at dialogue or endings that no longer
+// exist. Drop the parts that don't match so resuming can't crash.
+function cleanSavedRun() {
+  if (run.reaction && !story.dialogue[run.reaction.node]?.choices[run.reaction.index])
+    run.reaction = null;
+  if (!story.dialogue[run.node]) {
+    run.node = 'start';
+    run.reaction = null;
+  }
+  if (run.ending && !story.endings[run.ending]) run.ending = null;
+  if (run.screen === 'ending' && !run.ending) run.screen = null;
+  if (!Array.isArray(run.recap)) run.recap = [];
+}
 
-fetch('story.json')
-  .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-  .then(data => {
-    story = data;
+async function loadStory() {
+  const res = await fetch('story.json');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+async function start() {
+  paintKeys();
+  show('home'); // the loading message shows until the story arrives
+  try {
+    story = await loadStory();
     mazeGrid = story.maze;
     buildMaze();
-    // Drop saved endings that no longer exist in the story file
-    found = found.filter(id => story.endings[id]);
-    const start = location.hash.slice(1);
-    show(['about', 'endings'].includes(start) ? start : 'home');
-  })
-  .catch(err => {
-    console.error('Could not load story.json:', err);
-    show('home');
+    found = found.filter((id) => story.endings[id]); // drop saved endings that no longer exist
+    cleanSavedRun();
+    saveRun();
+    $('#loading-msg').hidden = true;
+    $('#start-btn').disabled = false;
+    $('#endings-link').disabled = false;
+    const startId = location.hash.slice(1);
+    show(['about', 'endings'].includes(startId) ? startId : 'home');
+  } catch (err) {
+    console.warn('Could not load story.json:', err);
+    $('#loading-msg').hidden = true;
     $('#load-error').hidden = false;
-    $('#start-btn').disabled = true;
     $('#continue-btn').hidden = true;
-    $('#endings-link').disabled = true;
-  });
+  }
+}
+
+start();
