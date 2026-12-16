@@ -20,17 +20,17 @@ There are four endings. Progress and found endings are saved in the browser.
 1. Clone the repository.
 2. Open the folder in VS Code and start **Live Server** on `index.html`.
 
-The story loads `story.json` with `fetch`, so the page has to be served over HTTP. Opening
+The story loads `data/story.json` with `fetch`, so the page has to be served over HTTP. Opening
 `index.html` by double-clicking it won't work; the page shows a message explaining this.
 
 ## Project structure
 
 ```
-index.html    Entry page: every screen and its SVG scene
-style.css     Layout, components, responsive and reduced-motion rules
-script.js     Game logic, organized as model / view / controller sections
-story.json    Story content: dialogue tree, endings and the maze grid
-favicon.svg   Site icon
+index.html          Entry page: every screen and its SVG scene
+css/style.css       Layout, components, responsive and reduced-motion rules
+js/script.js        Game logic, organized as model / view / controller sections
+data/story.json     Story content: dialogue tree, endings and the maze grid
+images/favicon.svg  Site icon
 ```
 
 ## Features

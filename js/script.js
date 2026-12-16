@@ -912,7 +912,7 @@ function cleanSavedRun() {
 }
 
 async function loadStory() {
-  const res = await fetch('story.json');
+  const res = await fetch('data/story.json');
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
 }
