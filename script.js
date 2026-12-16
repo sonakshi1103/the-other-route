@@ -918,6 +918,8 @@ async function loadStory() {
 }
 
 async function start() {
+  // Read the hash first: show() rewrites the URL, which would clear #about or #endings
+  const startId = location.hash.slice(1);
   paintKeys();
   show('home'); // the loading message shows until the story arrives
   try {
@@ -930,7 +932,6 @@ async function start() {
     $('#loading-msg').hidden = true;
     $('#start-btn').disabled = false;
     $('#endings-link').disabled = false;
-    const startId = location.hash.slice(1);
     show(['about', 'endings'].includes(startId) ? startId : 'home');
   } catch (err) {
     console.warn('Could not load story.json:', err);
