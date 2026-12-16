@@ -270,6 +270,7 @@ ul {
 .choice:active {
   transform: translateY(1px);
 }
+.links button:disabled,
 .choice:disabled {
   opacity: 0.55;
   cursor: not-allowed;

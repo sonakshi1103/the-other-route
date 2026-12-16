@@ -1,11 +1,6 @@
 {
   "title": "The Other Route",
-  "endingOrder": [
-    "sweetArrival",
-    "newFriend",
-    "wrongStop",
-    "secretGarden"
-  ],
+  "endingOrder": ["sweetArrival", "newFriend", "wrongStop", "secretGarden"],
   "endings": {
     "sweetArrival": {
       "title": "Worth the Trip",
