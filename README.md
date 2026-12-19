@@ -57,15 +57,4 @@ Code is formatted with Prettier (`.prettierrc.json`).
 - Text and number badges meet 4.5:1 color contrast. Focus outlines are always visible, and animations turn
   off when the device has reduced motion enabled
 
-## Testing
 
-Played through all four endings with the keyboard at desktop (1440×900), tablet (820×1180), phone
-(390×844) and landscape phone (844×390) sizes. The console stayed empty: no errors, warnings or failed
-requests. Also tested an empty or invalid name, ordering without picking a flavor, walking into maze walls,
-pausing at the maze exit, a corrupted save, a save from an older story file, and a failed `story.json` load.
-
-## Credits and AI use
-
-All illustrations are hand-written SVG made for this project.
-
-AI use is acknowledged in the final project report, following the ACM standard.
